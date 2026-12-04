@@ -1,5 +1,4 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useDompet } from '../../context/DompetContext';
 
@@ -10,7 +9,7 @@ interface AppHeaderProps {
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({ title, subtitle, action }) => {
-  const { db, openTransactionSheet } = useDompet();
+  const { syncingSheets, openTransactionSheet } = useDompet();
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -19,13 +18,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ title, subtitle, action })
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
             {title}
           </h1>
-          {db.profile.isDemoData && (
-            <Link
-              to="/pengaturan"
-              className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)]"
-            >
-              Mode Demo
-            </Link>
+          {syncingSheets && (
+            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--bg-tertiary)] text-[var(--text-secondary)]">
+              Menyimpan ke Sheets...
+            </span>
           )}
         </div>
         {subtitle && (

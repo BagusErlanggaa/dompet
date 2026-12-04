@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CloudUpload,
   Database,
   Download,
+  ExternalLink,
   FileSpreadsheet,
-  RotateCcw,
+  RefreshCw,
   Smartphone,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -17,6 +18,10 @@ import { GlassSelect } from '../components/ui/GlassSelect';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { useDompet } from '../context/DompetContext';
 import { exportDatabaseToExcel, parseExcelToDatabase } from '../services/excelService';
+import {
+  DEFAULT_SPREADSHEET_ID,
+  DEFAULT_SPREADSHEET_URL,
+} from '../services/googleSheetsService';
 import type { DateFormatPreference, DompetDatabase, NumberFormatPreference } from '../types/finance';
 
 export const SettingsPage: React.FC = () => {
@@ -27,21 +32,25 @@ export const SettingsPage: React.FC = () => {
     importJson,
     importDatabase,
     resetAllData,
-    loadDemoData,
-    clearDemoData,
     storageUsageBytes,
+    syncingSheets,
+    syncToGoogleSheets,
+    pullFromGoogleSheets,
     notify,
   } = useDompet();
 
   const [name, setName] = useState(db.profile.name);
   const [email, setEmail] = useState(db.profile.email);
   const [currency, setCurrency] = useState(db.profile.currency);
+  const [webAppUrl, setWebAppUrl] = useState(db.profile.googleSheets?.webAppUrl ?? '');
+  const [confirmPullSheets, setConfirmPullSheets] = useState(false);
 
   useEffect(() => {
     setName(db.profile.name);
     setEmail(db.profile.email);
     setCurrency(db.profile.currency);
-  }, [db.profile.name, db.profile.email, db.profile.currency]);
+    setWebAppUrl(db.profile.googleSheets?.webAppUrl ?? '');
+  }, [db.profile.name, db.profile.email, db.profile.currency, db.profile.googleSheets?.webAppUrl]);
 
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [pendingImportJson, setPendingImportJson] = useState<string | null>(null);
@@ -175,12 +184,13 @@ export const SettingsPage: React.FC = () => {
         subtitle="Profil pengguna, preferensi tampilan, dan manajemen data lokal"
       />
 
-      {/* Local Storage Warning Banner */}
-      <div className="surface-card rounded-2xl p-4 flex items-start gap-3 border-[var(--warning)]/30">
-        <AlertCircle className="w-5 h-5 text-[var(--warning)] shrink-0 mt-0.5" strokeWidth={1.75} />
+      {/* Google Sheets Database Info Banner */}
+      <div className="surface-card rounded-2xl p-4 flex items-start gap-3">
+        <AlertCircle className="w-5 h-5 text-[var(--text-primary)] shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
         <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-          Data DOMPET saat ini disimpan hanya di browser dan perangkat ini. Menghapus data browser
-          atau berpindah perangkat dapat menyebabkan data hilang. Lakukan backup secara berkala.
+          Seluruh data DOMPET kini tersimpan langsung di Google Sheets Anda tanpa menggunakan{' '}
+          <code>localStorage</code>. Pastikan perangkat terhubung ke internet saat membuka atau
+          mencatat perubahan.
         </p>
       </div>
 
@@ -389,45 +399,146 @@ export const SettingsPage: React.FC = () => {
             className="hidden"
           />
 
-          {db.profile.isDemoData ? (
-            <button
-              type="button"
-              onClick={() => {
-                clearDemoData();
-                notify({ type: 'success', title: 'Data demo dihapus' });
-              }}
-              className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--warning-soft)] text-xs font-medium text-[var(--warning)] hover:opacity-90 ios-press"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Hapus Data Demo</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                loadDemoData();
-                notify({
-                  type: 'info',
-                  title: 'Data demo dimuat',
-                  description: 'Anda dapat menghapus data demo kapan saja di halaman ini.',
-                });
-              }}
-              className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--accent-blue-soft)] text-xs font-medium text-[var(--accent-blue)] hover:opacity-90 ios-press"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Isi Data Demo</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => setConfirmResetOpen(true)}
-            className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--danger-soft)] text-xs font-medium text-[var(--danger)] hover:opacity-90 ios-press"
+            className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--danger-soft)] text-xs font-medium text-[var(--danger)] hover:opacity-90 ios-press sm:col-span-2"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Reset Seluruh Data</span>
           </button>
         </div>
+      </section>
+
+      {/* Google Sheets Database */}
+      <section className="surface-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Database Google Sheets
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Sinkronkan 9 sheet (format sama dengan Excel) ke Spreadsheet Anda.
+            </p>
+          </div>
+          <a
+            href={DEFAULT_SPREADSHEET_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--glass-border-subtle)] text-xs font-medium text-[var(--text-primary)] hover:opacity-85"
+          >
+            <span>Buka Spreadsheet</span>
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+          </a>
+        </div>
+
+        <div>
+          <label
+            htmlFor="sheets-webapp-url"
+            className="block text-xs text-[var(--text-secondary)] mb-1"
+          >
+            URL Google Apps Script Web App
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              id="sheets-webapp-url"
+              type="url"
+              value={webAppUrl}
+              onChange={(e) => setWebAppUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="flex-1 px-3.5 py-2 rounded-xl text-xs bg-[var(--bg-main)] border border-[var(--glass-border-subtle)] text-[var(--text-primary)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                updateProfile({
+                  googleSheets: {
+                    spreadsheetId: DEFAULT_SPREADSHEET_ID,
+                    webAppUrl: webAppUrl.trim(),
+                    autoSync: db.profile.googleSheets?.autoSync ?? false,
+                    lastSyncedAt: db.profile.googleSheets?.lastSyncedAt,
+                  },
+                });
+                notify({ type: 'success', title: 'URL Apps Script disimpan' });
+              }}
+              className="px-4 py-2 rounded-xl bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 ios-press shrink-0"
+            >
+              Simpan URL
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="inline-flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={db.profile.googleSheets?.autoSync ?? false}
+              onChange={(e) =>
+                updateProfile({
+                  googleSheets: {
+                    spreadsheetId: DEFAULT_SPREADSHEET_ID,
+                    webAppUrl: webAppUrl.trim(),
+                    autoSync: e.target.checked,
+                    lastSyncedAt: db.profile.googleSheets?.lastSyncedAt,
+                  },
+                })
+              }
+              className="rounded border-[var(--glass-border)]"
+            />
+            <span>Auto-sync otomatis setelah setiap perubahan</span>
+          </label>
+
+          {db.profile.googleSheets?.lastSyncedAt && (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Terakhir sinkron:{' '}
+              {new Date(db.profile.googleSheets.lastSyncedAt).toLocaleString('id-ID')}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            disabled={syncingSheets || !webAppUrl.trim()}
+            onClick={async () => {
+              try {
+                await syncToGoogleSheets(webAppUrl);
+                notify({
+                  type: 'success',
+                  title: 'Berhasil dikirim ke Google Sheets',
+                  description: 'Seluruh 9 sheet telah diperbarui.',
+                });
+              } catch (err) {
+                notify({
+                  type: 'error',
+                  title: 'Gagal mengirim ke Google Sheets',
+                  description: err instanceof Error ? err.message : 'Periksa URL Web App.',
+                });
+              }
+            }}
+            className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--accent-blue)] text-[var(--accent-fg)] text-xs font-semibold hover:opacity-90 disabled:opacity-45 ios-press"
+          >
+            <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{syncingSheets ? 'Menyinkronkan...' : 'Simpan ke Google Sheets'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={syncingSheets || !webAppUrl.trim()}
+            onClick={() => setConfirmPullSheets(true)}
+            className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--glass-border-subtle)] text-xs font-medium text-[var(--text-primary)] hover:opacity-85 disabled:opacity-45 ios-press"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Tarik dari Google Sheets</span>
+          </button>
+        </div>
+
+        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+          Salin kode dari file <code>google-apps-script/Code.gs</code> ke{' '}
+          <strong>Extensions &rarr; Apps Script</strong> di Google Sheets Anda, lalu pilih{' '}
+          <strong>Deploy &rarr; New deployment &rarr; Web app</strong> (Execute as: Me, Who has
+          access: Anyone) dan tempelkan URL-nya di atas.
+        </p>
       </section>
 
       {/* Aplikasi Android / APK Landing */}
@@ -448,6 +559,31 @@ export const SettingsPage: React.FC = () => {
           <span>Halaman Download APK</span>
         </Link>
       </section>
+
+      <ConfirmDialog
+        open={confirmPullSheets}
+        onClose={() => setConfirmPullSheets(false)}
+        onConfirm={async () => {
+          try {
+            await pullFromGoogleSheets(webAppUrl);
+            notify({
+              type: 'success',
+              title: 'Data ditarik dari Google Sheets',
+              description: 'Data lokal telah diperbarui sesuai isi Spreadsheet.',
+            });
+          } catch (err) {
+            notify({
+              type: 'error',
+              title: 'Gagal menarik dari Google Sheets',
+              description: err instanceof Error ? err.message : 'Periksa URL Web App.',
+            });
+          }
+        }}
+        title="Tarik Data dari Google Sheets?"
+        description="Data lokal di perangkat ini akan digantikan oleh data dari Google Sheets Anda. Backup lokal otomatis dibuat sebelum proses ini."
+        confirmLabel="Tarik Data"
+        variant="primary"
+      />
 
       <ConfirmDialog
         open={Boolean(pendingExcelDb)}

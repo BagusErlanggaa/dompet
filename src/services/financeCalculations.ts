@@ -161,7 +161,7 @@ export function calculateExpenseByCategory(
   const map = new Map<string, number>();
 
   for (const tx of expenses) {
-    const key = tx.categoryId ?? 'cat-exp-other';
+    const key = tx.categoryId ?? 'cat-exp-pribadi';
     map.set(key, (map.get(key) ?? 0) + Math.round(tx.amount));
   }
 

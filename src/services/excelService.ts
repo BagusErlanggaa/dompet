@@ -240,7 +240,7 @@ export function parseExcelToDatabase(
       id: toSafeStr(r.id),
       name: toSafeStr(r.name),
       amount: toSafeInt(r.amount),
-      categoryId: toSafeStr(r.categoryId, 'cat-exp-bills'),
+      categoryId: toSafeStr(r.categoryId, 'cat-exp-pribadi'),
       dueDate: toSafeStr(r.dueDate, getTodayISO()),
       frequency: toSafeStr(r.frequency, 'monthly') as BillFrequency,
       walletId: toSafeStr(r.walletId),

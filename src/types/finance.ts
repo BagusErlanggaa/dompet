@@ -4,6 +4,13 @@ export type DateFormatPreference = 'DD/MM/YYYY' | 'DD MMM YYYY' | 'YYYY-MM-DD';
 
 export type NumberFormatPreference = 'id-ID' | 'en-US';
 
+export interface GoogleSheetsConfig {
+  spreadsheetId: string;
+  webAppUrl: string;
+  autoSync: boolean;
+  lastSyncedAt?: string;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -15,6 +22,7 @@ export interface UserProfile {
   numberFormat: NumberFormatPreference;
   hideBalance: boolean;
   isDemoData?: boolean;
+  googleSheets?: GoogleSheetsConfig;
 }
 
 export type WalletType = 'cash' | 'ewallet' | 'bank' | 'other';

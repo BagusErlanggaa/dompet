@@ -65,7 +65,8 @@ export const TransactionForm: React.FC = () => {
       setNote('');
       setAttachment(undefined);
     }
-  }, [transactionSheet.open, transactionSheet.defaultType, transactionSheet.defaultWalletId, editing, db.categories, db.wallets]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactionSheet.open, transactionSheet.defaultType, transactionSheet.defaultWalletId, editing]);
 
   // Keep category aligned when switching between income and expense
   useEffect(() => {

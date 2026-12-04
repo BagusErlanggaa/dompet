@@ -194,12 +194,6 @@ export const DashboardPage: React.FC = () => {
               >
                 Buat Dompet Pertama
               </Link>
-              <Link
-                to="/pengaturan"
-                className="px-4 py-2.5 rounded-xl bg-[var(--bg-tertiary)] text-[var(--text-primary)] text-xs font-medium ios-press"
-              >
-                Coba Data Demo
-              </Link>
             </div>
           }
           className="py-16"

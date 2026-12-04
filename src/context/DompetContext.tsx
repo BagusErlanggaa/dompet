@@ -1,5 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { storageRepository } from '../repositories/storageRepository';
+import {
+  DEFAULT_WEBAPP_URL,
+  formatCombinedDescription,
+  pullDatabaseFromGoogleSheets,
+  pushDatabaseToGoogleSheets,
+  sendTransactionActionToSheet,
+} from '../services/googleSheetsService';
 import {
   calculateTotalBalance,
   calculateWalletBalance,
@@ -113,9 +120,12 @@ interface DompetContextValue {
   importJson: (jsonString: string) => void;
   importDatabase: (nextDb: DompetDatabase) => void;
   resetAllData: () => void;
-  loadDemoData: () => void;
-  clearDemoData: () => void;
   storageUsageBytes: number;
+  loadingSheets: boolean;
+  sheetsError: string | null;
+  syncingSheets: boolean;
+  syncToGoogleSheets: (customUrl?: string) => Promise<void>;
+  pullFromGoogleSheets: (customUrl?: string) => Promise<void>;
 }
 
 const DompetContext = createContext<DompetContextValue | null>(null);
@@ -131,6 +141,11 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [initialLoad] = useState(() => storageRepository.load());
   const [db, setDb] = useState<DompetDatabase>(initialLoad.db);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [loadingSheets, setLoadingSheets] = useState(true);
+  const [sheetsError, setSheetsError] = useState<string | null>(null);
+  const [syncingSheets, setSyncingSheets] = useState(false);
+  const autoSyncTimerRef = useRef<number | null>(null);
+  const initialPullDoneRef = useRef(false);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -195,14 +210,43 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [resolvedTheme]);
 
-  // Persist to localStorage on every db change
-  const updateDb = useCallback((updater: (prev: DompetDatabase) => DompetDatabase) => {
-    setDb((prev) => {
-      const next = updater(prev);
-      storageRepository.save(next);
-      return next;
-    });
-  }, []);
+  const queueSyncToSheets = useCallback(
+    (nextDb: DompetDatabase) => {
+      if (!initialPullDoneRef.current) return;
+      const url = (nextDb.profile.googleSheets?.webAppUrl || DEFAULT_WEBAPP_URL).trim();
+      if (!url || nextDb.profile.googleSheets?.autoSync === false) return;
+
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+      setSyncingSheets(true);
+      autoSyncTimerRef.current = window.setTimeout(() => {
+        pushDatabaseToGoogleSheets(url, nextDb)
+          .catch((err) => {
+            notify({
+              type: 'error',
+              title: 'Gagal menyimpan ke Google Sheets',
+              description: err instanceof Error ? err.message : 'Periksa koneksi internet.',
+            });
+          })
+          .finally(() => setSyncingSheets(false));
+      }, 150);
+    },
+    [notify]
+  );
+
+  // Update state & immediately sync to Google Sheets
+  const updateDb = useCallback(
+    (updater: (prev: DompetDatabase) => DompetDatabase) => {
+      setDb((prev) => {
+        const next = updater(prev);
+        storageRepository.save(next);
+        queueSyncToSheets(next);
+        return next;
+      });
+    },
+    [queueSyncToSheets]
+  );
 
   const openTransactionSheet = useCallback(
     (config?: Partial<Omit<TransactionSheetConfig, 'open'>>) => {
@@ -262,7 +306,25 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
   }, [updateDb]);
 
-  // Wallets CRUD
+  // Wallets CRUD (synced to Dompet sheet)
+  const syncWalletsNow = useCallback(
+    (nextWallets: Wallet[]) => {
+      const url = (db.profile.googleSheets?.webAppUrl || DEFAULT_WEBAPP_URL).trim();
+      if (!url) return;
+      setSyncingSheets(true);
+      sendTransactionActionToSheet(url, { action: 'sync_wallets', wallets: nextWallets })
+        .catch((err) => {
+          notify({
+            type: 'error',
+            title: 'Gagal menyimpan dompet ke Google Sheets',
+            description: err instanceof Error ? err.message : 'Periksa koneksi internet.',
+          });
+        })
+        .finally(() => setSyncingSheets(false));
+    },
+    [db.profile.googleSheets?.webAppUrl, notify]
+  );
+
   const addWallet = useCallback(
     (data: Omit<Wallet, 'id' | 'createdAt'>): Wallet => {
       const newWallet: Wallet = {
@@ -271,51 +333,57 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: generateId('wal'),
         createdAt: new Date().toISOString(),
       };
-      updateDb((prev) => ({
+      const nextWallets = [...db.wallets, newWallet];
+      setDb((prev) => ({
         ...prev,
-        wallets: [...prev.wallets, newWallet],
+        wallets: nextWallets,
       }));
+      syncWalletsNow(nextWallets);
       return newWallet;
     },
-    [updateDb]
+    [db.wallets, syncWalletsNow]
   );
 
   const updateWallet = useCallback(
     (id: string, updates: Partial<Omit<Wallet, 'id' | 'createdAt'>>) => {
-      updateDb((prev) => ({
+      const nextWallets = db.wallets.map((w) =>
+        w.id === id
+          ? {
+              ...w,
+              ...updates,
+              initialBalance:
+                updates.initialBalance !== undefined
+                  ? Math.round(updates.initialBalance)
+                  : w.initialBalance,
+            }
+          : w
+      );
+      setDb((prev) => ({
         ...prev,
-        wallets: prev.wallets.map((w) =>
-          w.id === id
-            ? {
-                ...w,
-                ...updates,
-                initialBalance:
-                  updates.initialBalance !== undefined
-                    ? Math.round(updates.initialBalance)
-                    : w.initialBalance,
-              }
-            : w
-        ),
+        wallets: nextWallets,
       }));
+      syncWalletsNow(nextWallets);
     },
-    [updateDb]
+    [db.wallets, syncWalletsNow]
   );
 
   const deleteWallet = useCallback(
     (id: string) => {
-      updateDb((prev) => ({
+      const nextWallets = db.wallets.filter((w) => w.id !== id);
+      setDb((prev) => ({
         ...prev,
-        wallets: prev.wallets.filter((w) => w.id !== id),
+        wallets: nextWallets,
         transactions: prev.transactions.filter(
           (tx) => tx.walletId !== id && tx.destinationWalletId !== id
         ),
         bills: prev.bills.map((b) => (b.walletId === id ? { ...b, walletId: '' } : b)),
       }));
+      syncWalletsNow(nextWallets);
     },
-    [updateDb]
+    [db.wallets, syncWalletsNow]
   );
 
-  // Transactions CRUD
+  // Transactions CRUD (synced directly to 6-column Transactions sheet)
   const addTransaction = useCallback(
     (data: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>): Transaction => {
       const now = new Date().toISOString();
@@ -327,43 +395,128 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAt: now,
         updatedAt: now,
       };
-      updateDb((prev) => ({
+      setDb((prev) => ({
         ...prev,
         transactions: [tx, ...prev.transactions],
       }));
+
+      const url = (db.profile.googleSheets?.webAppUrl || DEFAULT_WEBAPP_URL).trim();
+      if (url) {
+        setSyncingSheets(true);
+        sendTransactionActionToSheet(url, {
+          action: 'add',
+          id: tx.id,
+          type:
+            tx.type === 'transfer'
+              ? 'Transfer'
+              : tx.type === 'income'
+                ? 'Masuk'
+                : 'Keluar',
+          amount: tx.amount,
+          description: formatCombinedDescription({
+            type: tx.type,
+            categoryId: tx.categoryId,
+            walletId: tx.walletId,
+            destinationWalletId: tx.destinationWalletId,
+            note: tx.note,
+            categories: db.categories,
+            wallets: db.wallets,
+          }),
+          date: tx.date,
+        })
+          .catch((err) => {
+            notify({
+              type: 'error',
+              title: 'Gagal menyimpan transaksi ke Google Sheets',
+              description: err instanceof Error ? err.message : 'Periksa koneksi internet.',
+            });
+          })
+          .finally(() => setSyncingSheets(false));
+      }
       return tx;
     },
-    [updateDb]
+    [db.categories, db.wallets, db.profile.googleSheets?.webAppUrl, notify]
   );
 
   const updateTransaction = useCallback(
     (id: string, updates: Partial<Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>>) => {
       const now = new Date().toISOString();
-      updateDb((prev) => ({
+      let updatedTx: Transaction | undefined;
+      setDb((prev) => ({
         ...prev,
-        transactions: prev.transactions.map((tx) =>
-          tx.id === id
-            ? {
-                ...tx,
-                ...updates,
-                amount: updates.amount !== undefined ? Math.round(updates.amount) : tx.amount,
-                updatedAt: now,
-              }
-            : tx
-        ),
+        transactions: prev.transactions.map((tx) => {
+          if (tx.id !== id) return tx;
+          updatedTx = {
+            ...tx,
+            ...updates,
+            amount: updates.amount !== undefined ? Math.round(updates.amount) : tx.amount,
+            updatedAt: now,
+          };
+          return updatedTx;
+        }),
       }));
+
+      if (updatedTx) {
+        const url = (db.profile.googleSheets?.webAppUrl || DEFAULT_WEBAPP_URL).trim();
+        if (url) {
+          setSyncingSheets(true);
+          sendTransactionActionToSheet(url, {
+            action: 'edit',
+            id: updatedTx.id,
+            type:
+              updatedTx.type === 'transfer'
+                ? 'Transfer'
+                : updatedTx.type === 'income'
+                  ? 'Masuk'
+                  : 'Keluar',
+            amount: updatedTx.amount,
+            description: formatCombinedDescription({
+              type: updatedTx.type,
+              categoryId: updatedTx.categoryId,
+              walletId: updatedTx.walletId,
+              destinationWalletId: updatedTx.destinationWalletId,
+              note: updatedTx.note,
+              categories: db.categories,
+              wallets: db.wallets,
+            }),
+            date: updatedTx.date,
+          })
+            .catch((err) => {
+              notify({
+                type: 'error',
+                title: 'Gagal memperbarui transaksi di Google Sheets',
+                description: err instanceof Error ? err.message : 'Periksa koneksi internet.',
+              });
+            })
+            .finally(() => setSyncingSheets(false));
+        }
+      }
     },
-    [updateDb]
+    [db.categories, db.wallets, db.profile.googleSheets?.webAppUrl, notify]
   );
 
   const deleteTransaction = useCallback(
     (id: string) => {
-      updateDb((prev) => ({
+      setDb((prev) => ({
         ...prev,
         transactions: prev.transactions.filter((tx) => tx.id !== id),
       }));
+
+      const url = (db.profile.googleSheets?.webAppUrl || DEFAULT_WEBAPP_URL).trim();
+      if (url) {
+        setSyncingSheets(true);
+        sendTransactionActionToSheet(url, { action: 'delete', id })
+          .catch((err) => {
+            notify({
+              type: 'error',
+              title: 'Gagal menghapus transaksi di Google Sheets',
+              description: err instanceof Error ? err.message : 'Periksa koneksi internet.',
+            });
+          })
+          .finally(() => setSyncingSheets(false));
+      }
     },
-    [updateDb]
+    [db.profile.googleSheets?.webAppUrl, notify]
   );
 
   // Budgets CRUD
@@ -476,7 +629,7 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: txId,
           type: debt.type === 'debt' ? 'expense' : 'income',
           amount: appliedAmount,
-          categoryId: debt.type === 'debt' ? 'cat-exp-debt' : 'cat-inc-receivable',
+          categoryId: debt.type === 'debt' ? 'cat-exp-pribadi' : 'cat-inc-pribadi',
           walletId: params.walletId,
           date: params.date,
           note:
@@ -585,7 +738,7 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: txId,
           type: 'expense',
           amount: Math.round(bill.amount),
-          categoryId: bill.categoryId || 'cat-exp-bills',
+          categoryId: bill.categoryId || 'cat-exp-pribadi',
           walletId: targetWalletId,
           date: paidDate,
           note: `Pembayaran tagihan: ${bill.name}`,
@@ -727,38 +880,119 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Data Management
   const exportJson = useCallback(() => storageRepository.exportJson(db), [db]);
 
-  const importJson = useCallback((jsonString: string) => {
-    const imported = storageRepository.importJson(jsonString);
-    setDb(imported);
-  }, []);
+  const importJson = useCallback(
+    (jsonString: string) => {
+      const imported = storageRepository.importJson(jsonString);
+      setDb(imported);
+      queueSyncToSheets(imported);
+    },
+    [queueSyncToSheets]
+  );
 
-  const importDatabase = useCallback((nextDb: DompetDatabase) => {
-    storageRepository.backupCurrent();
-    storageRepository.save(nextDb);
-    setDb(nextDb);
-  }, []);
+  const importDatabase = useCallback(
+    (nextDb: DompetDatabase) => {
+      setDb(nextDb);
+      queueSyncToSheets(nextDb);
+    },
+    [queueSyncToSheets]
+  );
 
   const resetAllData = useCallback(() => {
     const empty = storageRepository.resetAll();
     setDb(empty);
-  }, []);
-
-  const loadDemoData = useCallback(() => {
-    storageRepository.backupCurrent();
-    const demo = storageRepository.createDemoDatabase(db.profile);
-    storageRepository.save(demo);
-    setDb(demo);
-  }, [db.profile]);
-
-  const clearDemoData = useCallback(() => {
-    const empty = storageRepository.resetAll();
-    setDb(empty);
-  }, []);
+    queueSyncToSheets(empty);
+  }, [queueSyncToSheets]);
 
   const storageUsageBytes = useMemo(() => {
     void db;
     return storageRepository.getStorageUsageBytes();
   }, [db]);
+
+  const syncToGoogleSheets = useCallback(
+    async (customUrl?: string) => {
+      const url = (customUrl ?? db.profile.googleSheets?.webAppUrl ?? '').trim();
+      if (!url) {
+        throw new Error('URL Google Apps Script Web App belum diisi.');
+      }
+      setSyncingSheets(true);
+      try {
+        const syncedAt = await pushDatabaseToGoogleSheets(url, db);
+        setDb((prev) => ({
+          ...prev,
+          profile: {
+            ...prev.profile,
+            googleSheets: {
+              spreadsheetId:
+                prev.profile.googleSheets?.spreadsheetId ||
+                '1LZDKCQ5U1BcHbyoEiMUlR0XLPRTt8BfFVG4lSQz93eU',
+              webAppUrl: url,
+              autoSync: prev.profile.googleSheets?.autoSync ?? false,
+              lastSyncedAt: syncedAt,
+            },
+          },
+        }));
+      } finally {
+        setSyncingSheets(false);
+      }
+    },
+    [db, updateDb]
+  );
+
+  const pullFromGoogleSheets = useCallback(
+    async (customUrl?: string) => {
+      const url = (customUrl ?? db.profile.googleSheets?.webAppUrl ?? DEFAULT_WEBAPP_URL).trim();
+      if (!url) {
+        throw new Error('URL Google Apps Script Web App belum diisi.');
+      }
+      setSyncingSheets(true);
+      setSheetsError(null);
+      try {
+        const pulled = await pullDatabaseFromGoogleSheets(url, db);
+        setDb(pulled);
+        initialPullDoneRef.current = true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal memuat dari Google Sheets.';
+        setSheetsError(msg);
+        throw err;
+      } finally {
+        setSyncingSheets(false);
+        setLoadingSheets(false);
+      }
+    },
+    [db]
+  );
+
+  // Load data exclusively from Google Sheets on app startup (no localStorage)
+  useEffect(() => {
+    const url = (db.profile.googleSheets?.webAppUrl || DEFAULT_WEBAPP_URL).trim();
+    if (!url) {
+      setLoadingSheets(false);
+      initialPullDoneRef.current = true;
+      return;
+    }
+
+    setLoadingSheets(true);
+    setSheetsError(null);
+    pullDatabaseFromGoogleSheets(url, db)
+      .then((pulled) => {
+        setDb(pulled);
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Gagal memuat data dari Google Sheets.';
+        setSheetsError(msg);
+        notify({
+          type: 'error',
+          title: 'Gagal memuat dari Google Sheets',
+          description: msg,
+        });
+      })
+      .finally(() => {
+        initialPullDoneRef.current = true;
+        setLoadingSheets(false);
+      });
+    // Run once on initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const value: DompetContextValue = {
     db,
@@ -799,9 +1033,12 @@ export const DompetProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     importJson,
     importDatabase,
     resetAllData,
-    loadDemoData,
-    clearDemoData,
     storageUsageBytes,
+    loadingSheets,
+    sheetsError,
+    syncingSheets,
+    syncToGoogleSheets,
+    pullFromGoogleSheets,
   };
 
   return <DompetContext.Provider value={value}>{children}</DompetContext.Provider>;

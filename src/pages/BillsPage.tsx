@@ -33,7 +33,7 @@ export const BillsPage: React.FC = () => {
 
   const [name, setName] = useState('');
   const [amountText, setAmountText] = useState('');
-  const [categoryId, setCategoryId] = useState('cat-exp-bills');
+  const [categoryId, setCategoryId] = useState('cat-exp-pribadi');
   const [dueDate, setDueDate] = useState(getTodayISO());
   const [frequency, setFrequency] = useState<BillFrequency>('monthly');
   const [walletId, setWalletId] = useState(db.wallets[0]?.id ?? '');
@@ -54,7 +54,7 @@ export const BillsPage: React.FC = () => {
     setEditing(null);
     setName('');
     setAmountText('');
-    setCategoryId('cat-exp-bills');
+    setCategoryId('cat-exp-pribadi');
     setDueDate(getTodayISO());
     setFrequency('monthly');
     setWalletId(db.wallets[0]?.id ?? '');
