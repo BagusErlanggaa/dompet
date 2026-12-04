@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-main: #F4F4F5;
+    --bg-secondary: #FFFFFF;
+    --bg-tertiary: rgba(9, 9, 11, 0.045);
+    --glass-surface: rgba(255, 255, 255, 0.78);
+    --glass-surface-strong: rgba(255, 255, 255, 0.92);
+    --glass-border: rgba(9, 9, 11, 0.1);
+    --glass-border-subtle: rgba(9, 9, 11, 0.075);
+    --glass-highlight: rgba(255, 255, 255, 0.95);
+    --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.06);
+    --text-primary: #09090B;
+    --text-secondary: #52525B;
+    --text-muted: #71717A;
+    --accent-blue: #09090B;
+    --accent-fg: #FFFFFF;
+    --accent-blue-soft: rgba(9, 9, 11, 0.08);
+    --success: #09090B;
+    --success-soft: rgba(9, 9, 11, 0.07);
+    --danger: #3F3F46;
+    --danger-soft: rgba(63, 63, 70, 0.08);
+    --warning: #27272A;
+    --warning-soft: rgba(39, 39, 42, 0.08);
+  }
+
+  html.dark {
+    --bg-main: #09090B;
+    --bg-secondary: #121215;
+    --bg-tertiary: rgba(255, 255, 255, 0.055);
+    --glass-surface: rgba(18, 18, 22, 0.76);
+    --glass-surface-strong: rgba(22, 22, 26, 0.88);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-border-subtle: rgba(255, 255, 255, 0.085);
+    --glass-highlight: rgba(255, 255, 255, 0.08);
+    --glass-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    --text-primary: #FAFAFA;
+    --text-secondary: #A1A1AA;
+    --text-muted: #8E8E93;
+    --accent-blue: #FAFAFA;
+    --accent-fg: #09090B;
+    --accent-blue-soft: rgba(255, 255, 255, 0.1);
+    --success: #FAFAFA;
+    --success-soft: rgba(255, 255, 255, 0.1);
+    --danger: #D4D4D8;
+    --danger-soft: rgba(255, 255, 255, 0.07);
+    --warning: #E4E4E7;
+    --warning-soft: rgba(255, 255, 255, 0.08);
+  }
+
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    transition: background-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), color 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* R-39: Pointer affordance for all enabled interactive controls */
+  a[href],
+  button:not(:disabled),
+  select:not(:disabled),
+  summary,
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  /* R-32: Clear keyboard focus indicator */
+  :focus-visible {
+    outline: 2px solid var(--accent-blue);
+    outline-offset: 2px;
+  }
+}
+
+/* Selective Liquid Glass: strictly for floating navigation & active modal/toast overlays (R-10) */
+.glass-panel {
+  background: var(--glass-surface);
+  backdrop-filter: blur(24px) saturate(120%);
+  -webkit-backdrop-filter: blur(24px) saturate(120%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+}
+
+.glass-panel-strong {
+  background: var(--glass-surface-strong);
+  backdrop-filter: blur(28px) saturate(130%);
+  -webkit-backdrop-filter: blur(28px) saturate(130%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+}
+
+/* Elevated primary balance surface */
+.elevated-panel {
+  background: var(--bg-secondary);
+  border: 1px solid var(--glass-border-subtle);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 6px 24px rgba(0, 0, 0, 0.08);
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.24s ease, box-shadow 0.28s ease;
+}
+
+/* Clean solid surface for readable content, lists, and tables */
+.surface-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--glass-border-subtle);
+  transition: border-color 0.22s ease, background-color 0.22s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fluid luxury spring press & hover feedback */
+.ios-press {
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.2s ease,
+    box-shadow 0.22s ease;
+}
+.ios-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--glass-border);
+  border-radius: 9999px;
+}
+
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-sheet-in {
+  animation: sheetIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
